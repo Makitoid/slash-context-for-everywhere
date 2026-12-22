@@ -26,11 +26,35 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
     private const double RowSpacing = 3;
     private const int MaximumVisibleRows = 5;
 
+    // Theme resource keys. Swapping these retints the picker without touching layout code.
+    private const string AccentColorKey = "PrimaryColor";
+    private const string AccentSurfaceColorKey = "PrimaryColor10";
+    private const string BorderColorKey = "BorderColor";
+    private const string MutedColorKey = "MutedColor";
+    private const string ForegroundColorKey = "ForegroundColor";
+    private const string HintBackgroundColorKey = "LightCardBackgroundColor";
+
     private enum Category
     {
         Recent,
         Skills,
         Mcp
+    }
+
+    private sealed class RowItem
+    {
+        public RowItem(Border border, TablerIcon icon, TextBlock name)
+        {
+            Border = border;
+            Icon = icon;
+            Name = name;
+        }
+
+        public Border Border { get; }
+        public TablerIcon Icon { get; }
+        public TextBlock Name { get; }
+        public List<IDisposable> SelectionBindings { get; } = new();
+        public bool? IsSelected { get; set; }
     }
 
     private Func<IReadOnlyList<ContextEntry>>? _getEntries;
@@ -39,11 +63,10 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
     private readonly ListBox _tabs;
     private readonly StackPanel _rows = new() { Spacing = RowSpacing, Margin = new Thickness(0, 0, 12, 0) };
     private readonly ScrollViewer _scroll;
-    private readonly List<Border> _rowBorders = new();
+    private readonly List<RowItem> _rowItems = new();
     private readonly List<IDisposable> _bindings = new();
     private readonly List<IDisposable> _hintBindings = new();
     private readonly List<IDisposable> _rowBindings = new();
-    private readonly List<IDisposable> _selectionBindings = new();
     private IReadOnlyList<ContextEntry> _visibleEntries = Array.Empty<ContextEntry>();
     private Category _category;
     private string _query = string.Empty;
@@ -169,13 +192,15 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             _selectedIndex = 0;
 
         DisposeBindings(_rowBindings);
+        foreach (var item in _rowItems)
+            DisposeBindings(item.SelectionBindings);
         _rows.Children.Clear();
-        _rowBorders.Clear();
+        _rowItems.Clear();
         foreach (var entry in _visibleEntries)
         {
             var row = CreateRow(entry);
-            _rowBorders.Add(row);
-            _rows.Children.Add(row);
+            _rowItems.Add(row);
+            _rows.Children.Add(row.Border);
         }
         _scroll.Height = ListHeight(Math.Min(_visibleEntries.Count, MaximumVisibleRows));
         _scroll.Offset = default;
@@ -219,12 +244,13 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         PointerPressed -= OnPointerPressed;
         _scroll.ScrollChanged -= OnScrollChanged;
         _tabs.SelectionChanged -= OnTabSelectionChanged;
-        DisposeBindings(_selectionBindings);
+        foreach (var item in _rowItems)
+            DisposeBindings(item.SelectionBindings);
         DisposeBindings(_rowBindings);
         DisposeBindings(_hintBindings);
         DisposeBindings(_bindings);
         _rows.Children.Clear();
-        _rowBorders.Clear();
+        _rowItems.Clear();
         _tabs.ItemsSource = null;
         _scroll.Content = null;
         Child = null;
@@ -235,7 +261,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         _onChoose = null;
     }
 
-    private Border CreateRow(ContextEntry entry)
+    private RowItem CreateRow(ContextEntry entry)
     {
         var content = new Grid
         {
@@ -249,7 +275,6 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        BindResource(icon, TablerIconBase.ForegroundProperty, "MutedColor", _rowBindings);
         content.Children.Add(icon);
 
         var name = new TextBlock
@@ -271,8 +296,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        BindResource(name, TextBlock.ForegroundProperty, "ForegroundColor", _rowBindings);
-        BindResource(description, TextBlock.ForegroundProperty, "MutedColor", _rowBindings);
+        BindResource(description, TextBlock.ForegroundProperty, MutedColorKey, _rowBindings);
         Grid.SetColumn(name, 1);
         Grid.SetColumn(description, 2);
         content.Children.Add(name);
@@ -288,7 +312,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             Background = Brushes.Transparent,
             Child = content
         };
-        return row;
+        return new RowItem(row, icon, name);
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -304,7 +328,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
 
             if (border.Tag is ContextEntry)
             {
-                _selectedIndex = _rowBorders.IndexOf(border);
+                _selectedIndex = _rowItems.FindIndex(item => ReferenceEquals(item.Border, border));
                 UpdateSelection();
                 e.Handled = true;
                 ChooseSelection();
@@ -356,16 +380,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         {
             if (key is Key shortcut)
             {
-                var presenter = new KeyboardShortcutPresenter
-                {
-                    Shortcut = new KeyboardShortcut(shortcut, KeyModifiers.None),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(2, 0)
-                };
-                presenter.Classes.Add("Compact");
-                BindResource(presenter, TemplatedControl.CornerRadiusProperty, "LgCornerRadius", _hintBindings);
-                BindResource(presenter, TemplatedControl.BackgroundProperty, "LightCardBackgroundColor", _hintBindings);
-                hint.Children.Add(presenter);
+                hint.Children.Add(CreateShortcutHint(shortcut));
             }
             else if (key is string text)
             {
@@ -375,7 +390,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
                     FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                BindResource(separator, TextBlock.ForegroundProperty, "MutedColor", _hintBindings);
+                BindResource(separator, TextBlock.ForegroundProperty, MutedColorKey, _hintBindings);
                 hint.Children.Add(separator);
             }
         }
@@ -385,19 +400,56 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center
         };
-        BindResource(caption, TextBlock.ForegroundProperty, "MutedColor", _hintBindings);
+        BindResource(caption, TextBlock.ForegroundProperty, MutedColorKey, _hintBindings);
         hint.Children.Add(caption);
         return hint;
     }
 
+    /// <summary>
+    /// Compact keycap for the footer hints: the Compact style shrinks the font and line height,
+    /// while LgCornerRadius, the 2,0 padding and the theme-driven background keep it legible.
+    /// </summary>
+    private KeyboardShortcutPresenter CreateShortcutHint(Key shortcut)
+    {
+        var presenter = new KeyboardShortcutPresenter
+        {
+            Shortcut = new KeyboardShortcut(shortcut, KeyModifiers.None),
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(2, 0)
+        };
+        presenter.Classes.Add("Compact");
+        BindResource(presenter, TemplatedControl.CornerRadiusProperty, "LgCornerRadius", _hintBindings);
+        BindResource(presenter, TemplatedControl.BackgroundProperty, HintBackgroundColorKey, _hintBindings);
+        return presenter;
+    }
+
     private void UpdateSelection()
     {
-        // Every row keeps a full outline; only the selected row swaps to the accent brush.
-        DisposeBindings(_selectionBindings);
-        for (var index = 0; index < _rowBorders.Count; index++)
+        // Every row keeps a full outline; the selected row swaps to the accent palette
+        // (tinted surface, accent outline, icon and label) so arrow-key moves are visible.
+        for (var index = 0; index < _rowItems.Count; index++)
         {
-            BindResource(_rowBorders[index], BorderBrushProperty,
-                index == _selectedIndex ? "PrimaryColor" : "BorderColor", _selectionBindings);
+            var item = _rowItems[index];
+            var isSelected = index == _selectedIndex;
+            if (item.IsSelected == isSelected)
+                continue;
+            item.IsSelected = isSelected;
+            DisposeBindings(item.SelectionBindings);
+            if (isSelected)
+            {
+                // Border registers its own Background/BorderBrush, distinct from SmoothBorder's properties.
+                BindResource(item.Border, Border.BorderBrushProperty, AccentColorKey, item.SelectionBindings);
+                BindResource(item.Border, Border.BackgroundProperty, AccentSurfaceColorKey, item.SelectionBindings);
+                BindResource(item.Icon, TablerIconBase.ForegroundProperty, AccentColorKey, item.SelectionBindings);
+                BindResource(item.Name, TextBlock.ForegroundProperty, AccentColorKey, item.SelectionBindings);
+            }
+            else
+            {
+                BindResource(item.Border, Border.BorderBrushProperty, BorderColorKey, item.SelectionBindings);
+                item.Border.Background = Brushes.Transparent;
+                BindResource(item.Icon, TablerIconBase.ForegroundProperty, MutedColorKey, item.SelectionBindings);
+                BindResource(item.Name, TextBlock.ForegroundProperty, ForegroundColorKey, item.SelectionBindings);
+            }
         }
 
         if (_selectedIndex < 0)

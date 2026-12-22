@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
@@ -40,6 +41,15 @@ public sealed class SlashContextTests
         var flags = AnyInstance;
         return target.GetType().GetMethod(method, flags)!.Invoke(target, args)!;
     }
+
+    private static Color BrushColor(IBrush? brush) => brush is ISolidColorBrush solid ? solid.Color : default;
+
+    private static Color ResourceColor(object? resource) => resource switch
+    {
+        Color color => color,
+        ISolidColorBrush brush => brush.Color,
+        _ => default
+    };
 
     [EverywhereModTest]
     public void Mod_Loads_AndIsActive()
@@ -256,6 +266,37 @@ public sealed class SlashContextTests
             if (!picker.GetVisualDescendants().OfType<Border>().Any(border => border.Tag != null))
             {
                 Assert.Ignore("The headless test host exposes no skills or MCP servers to choose.");
+            }
+
+            // Arrow-key movement must surface the accent palette on the highlighted row.
+            Assert.That(picker.TryFindResource("PrimaryColor", out var accentResource), Is.True,
+                "The host theme must expose the accent colour used for selection feedback.");
+            Assert.That(picker.TryFindResource("PrimaryColor10", out var accentSurfaceResource), Is.True,
+                "The host theme must expose the accent surface colour used for selection feedback.");
+            var accent = ResourceColor(accentResource);
+            var accentSurface = ResourceColor(accentSurfaceResource);
+            var entryRows = picker.GetVisualDescendants().OfType<Border>()
+                .Where(border => border.Tag != null).ToArray();
+            Assert.That(BrushColor(entryRows[0].BorderBrush), Is.EqualTo(accent),
+                "The highlighted row must use the accent outline.");
+            Assert.That(BrushColor(entryRows[0].Background), Is.EqualTo(accentSurface),
+                "The highlighted row must use the accent-tinted surface.");
+            if (entryRows.Length > 1)
+            {
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+                await host.DrainUIAsync();
+                Assert.That(BrushColor(entryRows[1].BorderBrush), Is.EqualTo(accent),
+                    "Pressing Down must move the accent outline to the next row.");
+                Assert.That(BrushColor(entryRows[1].Background), Is.EqualTo(accentSurface),
+                    "Pressing Down must move the accent-tinted surface to the next row.");
+                Assert.That(BrushColor(entryRows[0].BorderBrush), Is.Not.EqualTo(accent),
+                    "The previously highlighted row must drop the accent outline.");
+                Assert.That(BrushColor(entryRows[0].Background), Is.Not.EqualTo(accentSurface),
+                    "The previously highlighted row must drop the accent-tinted surface.");
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+                await host.DrainUIAsync();
+                Assert.That(BrushColor(entryRows[0].BorderBrush), Is.EqualTo(accent),
+                    "Pressing Up must restore the accent outline on the first row.");
             }
 
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
