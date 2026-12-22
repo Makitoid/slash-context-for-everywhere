@@ -1,0 +1,27 @@
+<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.5">
+  <PropertyGroup>
+    <Version>0.2.2</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EverywhereHostVersion>[1.0.0-canary.20261219.42,2.0.0-0)</EverywhereHostVersion>
+    <EverywhereModId>makitoid.slash-context</EverywhereModId>
+    <EverywhereModCategory>productivity</EverywhereModCategory>
+    <EverywhereModEntryType>SlashContext.SlashContextMod</EverywhereModEntryType>
+    <EverywhereModAuthor>Makitoid</EverywhereModAuthor>
+    <EverywhereModIcon>Assets/icon.svg</EverywhereModIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <None Remove="tests/**;.research/**;.tools/**" />
+    <EverywhereModDependency Include="everywhere.api" />
+    <EverywhereModLocalization Include="en">
+      <Name>Skill Companion</Name>
+      <Description>Select skills and MCP servers from the chat composer.</Description>
+    </EverywhereModLocalization>
+    <EverywhereModLocalization Include="zh-Hans">
+      <Name>技能随行</Name>
+      <Description>在聊天输入框中选择技能和 MCP，支持最近使用。</Description>
+    </EverywhereModLocalization>
+    <Content Include="Assets/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

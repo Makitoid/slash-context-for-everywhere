@@ -1,0 +1,10 @@
+.tools/
+research/
+**/bin/
+**/obj/
+**/Everywhere.local.props
+test-results/
+.outputs/
+artifacts/
+*.user
+.vs/

@@ -1,0 +1,16 @@
+<Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.5">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <EverywhereModRole>Test</EverywhereModRole>
+    <EverywhereTestedMod>../SlashContext.csproj</EverywhereTestedMod>
+    <EverywhereHost>D:\Program Files\Everywhere</EverywhereHost>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Everywhere.Modding.Testing.NUnit" Version="1.0.0-beta.5" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="6.4.0" />
+  </ItemGroup>
+</Project>
