@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -355,11 +356,16 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         {
             if (key is Key shortcut)
             {
-                hint.Children.Add(new KeyboardShortcutPresenter
+                var presenter = new KeyboardShortcutPresenter
                 {
                     Shortcut = new KeyboardShortcut(shortcut, KeyModifiers.None),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(2, 0)
+                };
+                presenter.Classes.Add("Compact");
+                BindResource(presenter, TemplatedControl.CornerRadiusProperty, "LgCornerRadius", _hintBindings);
+                BindResource(presenter, TemplatedControl.BackgroundProperty, "LightCardBackgroundColor", _hintBindings);
+                hint.Children.Add(presenter);
             }
             else if (key is string text)
             {
