@@ -96,7 +96,7 @@ jobs:
           path: |
             artifacts/${{ steps.pack.outputs.package }}
             artifacts/SHA256.txt
-            if-no-files-found: error
+          if-no-files-found: error
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
