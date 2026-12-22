@@ -20,7 +20,7 @@
 
 ## 安装
 
-在 Everywhere 模组页面导入 `bin/Release/net11.0/makitoid.slash-context-0.2.3.zip`。
+在 Everywhere 模组页面导入 `bin/Release/net11.0/makitoid.slash-context-0.2.4.zip`。
 
 发布包是通用模组（`universal`，`net11.0`），可安装在 Windows x64、Linux x64、macOS x64 与 macOS arm64 宿主上，依赖内置 `everywhere.api`。
 

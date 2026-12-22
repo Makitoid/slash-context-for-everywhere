@@ -91,7 +91,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         BindResource(this, CornerRadiusProperty, "2XlCornerRadius", _bindings);
         // A floating panel needs an opaque background; CardBackgroundColor is translucent in some themes.
         BindResource(this, BackgroundProperty, "PopupBackgroundColor", _bindings);
-        BindResource(this, BorderBrushProperty, "BorderColor", _bindings);
+        BindResource(this, BorderBrushProperty, BorderColorKey, _bindings);
 
         var layout = new Grid
         {
@@ -307,7 +307,8 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             Tag = entry,
             Height = RowHeight,
             CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
+            // Selection is shown with a colour wash only, so rows carry no outline.
+            BorderThickness = new Thickness(0),
             Padding = new Thickness(8, 0),
             Background = Brushes.Transparent,
             Child = content
@@ -425,8 +426,8 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
 
     private void UpdateSelection()
     {
-        // Every row keeps a full outline; the selected row swaps to the accent palette
-        // (tinted surface, accent outline, icon and label) so arrow-key moves are visible.
+        // No outlines: the selected row is filled with the accent surface and its icon and
+        // label switch to the accent colour, so arrow-key moves stay visible.
         for (var index = 0; index < _rowItems.Count; index++)
         {
             var item = _rowItems[index];
@@ -437,15 +438,13 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             DisposeBindings(item.SelectionBindings);
             if (isSelected)
             {
-                // Border registers its own Background/BorderBrush, distinct from SmoothBorder's properties.
-                BindResource(item.Border, Border.BorderBrushProperty, AccentColorKey, item.SelectionBindings);
+                // Border registers its own Background, distinct from SmoothBorder.Background.
                 BindResource(item.Border, Border.BackgroundProperty, AccentSurfaceColorKey, item.SelectionBindings);
                 BindResource(item.Icon, TablerIconBase.ForegroundProperty, AccentColorKey, item.SelectionBindings);
                 BindResource(item.Name, TextBlock.ForegroundProperty, AccentColorKey, item.SelectionBindings);
             }
             else
             {
-                BindResource(item.Border, Border.BorderBrushProperty, BorderColorKey, item.SelectionBindings);
                 item.Border.Background = Brushes.Transparent;
                 BindResource(item.Icon, TablerIconBase.ForegroundProperty, MutedColorKey, item.SelectionBindings);
                 BindResource(item.Name, TextBlock.ForegroundProperty, ForegroundColorKey, item.SelectionBindings);
