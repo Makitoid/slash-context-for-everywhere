@@ -62,6 +62,10 @@ jobs:
           if ($descriptors.Count -ne 1) { throw 'Expected exactly one Everywhere mod host descriptor.' }
           "EverywhereHost=$($descriptors[0].DirectoryName)" >> $env:GITHUB_ENV
 
+      - name: Build mod
+        shell: pwsh
+        run: dotnet build SlashContext.csproj -c Release -p:EverywhereHost="$EverywhereHost"
+
       - name: Run integration tests
         shell: pwsh
         run: dotnet test tests/SlashContext.Tests.csproj -c Release -p:EverywhereHost="$EverywhereHost"
