@@ -1,6 +1,6 @@
 <Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.5">
   <PropertyGroup>
-    <Version>0.2.4</Version>
+    <Version>0.2.5</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EverywhereHostVersion>[1.0.0-canary.20261219.42,2.0.0-0)</EverywhereHostVersion>

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -278,6 +279,17 @@ public sealed class SlashContextTests
                 "The highlighted row must use the accent-tinted surface.");
             Assert.That(entryRows[0].BorderThickness, Is.EqualTo(default(Thickness)),
                 "Rows must be highlighted with colour only, without an outline.");
+            var hintTexts = picker.GetVisualDescendants().OfType<TextBlock>()
+                .Select(block => block.Inlines is { } inlines
+                    ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
+                    : block.Text ?? string.Empty)
+                .ToArray();
+            Assert.That(hintTexts, Has.Some.EqualTo("↑"), "Up must render as an arrow glyph.");
+            Assert.That(hintTexts, Has.Some.EqualTo("↓"), "Down must render as an arrow glyph.");
+            Assert.That(hintTexts, Has.Some.EqualTo("←"), "Left must render as an arrow glyph.");
+            Assert.That(hintTexts, Has.Some.EqualTo("→"), "Right must render as an arrow glyph.");
+            Assert.That(hintTexts, Has.None.EqualTo("Up").And.None.EqualTo("Down"),
+                "Arrow keys must not fall back to their enum names.");
             if (entryRows.Length > 1)
             {
                 window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
