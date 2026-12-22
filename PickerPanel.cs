@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -56,22 +55,6 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         public TextBlock Name { get; }
         public List<IDisposable> SelectionBindings { get; } = new();
         public bool? IsSelected { get; set; }
-    }
-
-    /// <summary>
-    /// The host key-name transformer falls back to enum names for arrow keys ("Up", "Down"),
-    /// so render the arrow glyphs instead while keeping the shared keycap presentation.
-    /// </summary>
-    private sealed class ArrowKeyPresenter : KeyboardShortcutPresenter
-    {
-        protected override Inline CreateKeyInline(Key key) => key switch
-        {
-            Key.Up => new Run("↑"),
-            Key.Down => new Run("↓"),
-            Key.Left => new Run("←"),
-            Key.Right => new Run("→"),
-            _ => base.CreateKeyInline(key)
-        };
     }
 
     private Func<IReadOnlyList<ContextEntry>>? _getEntries;
@@ -429,7 +412,8 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
     /// </summary>
     private KeyboardShortcutPresenter CreateShortcutHint(Key shortcut)
     {
-        var presenter = new ArrowKeyPresenter
+        // Arrow key glyphs come from the host key-name mapping, so no local override here.
+        var presenter = new KeyboardShortcutPresenter
         {
             Shortcut = new KeyboardShortcut(shortcut, KeyModifiers.None),
             VerticalAlignment = VerticalAlignment.Center,
