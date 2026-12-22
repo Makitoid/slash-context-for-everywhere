@@ -64,17 +64,17 @@ jobs:
 
       - name: Build mod
         shell: pwsh
-        run: dotnet build SlashContext.csproj -c Release -p:EverywhereHost="$EverywhereHost"
+        run: dotnet build SlashContext.csproj -c Release -p:EverywhereHost="$env:EverywhereHost"
 
       - name: Run integration tests
         shell: pwsh
-        run: dotnet test tests/SlashContext.Tests.csproj -c Release -p:EverywhereHost="$EverywhereHost"
+        run: dotnet test tests/SlashContext.Tests.csproj -c Release -p:EverywhereHost="$env:EverywhereHost"
 
       - name: Pack mod
         id: pack
         shell: pwsh
         run: |
-          dotnet build SlashContext.csproj -c Release -t:EverywherePack
+          dotnet build SlashContext.csproj -c Release -t:EverywherePack -p:EverywhereHost="$env:EverywhereHost"
           if (-not (Test-Path -LiteralPath "bin/Release/net11.0/$env:MOD_PACKAGE" -PathType Leaf)) {
             throw "Package '$env:MOD_PACKAGE' not found."
           }
