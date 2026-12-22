@@ -41,9 +41,11 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         Mcp
     }
 
+    private sealed record TabItem(string Label, TablerIconKind Icon);
+
     private sealed class RowItem
     {
-        public RowItem(Border border, TablerIcon icon, TextBlock name)
+        public RowItem(Border border, TablerIcon? icon, TextBlock name)
         {
             Border = border;
             Icon = icon;
@@ -51,7 +53,7 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         }
 
         public Border Border { get; }
-        public TablerIcon Icon { get; }
+        public TablerIcon? Icon { get; }
         public TextBlock Name { get; }
         public List<IDisposable> SelectionBindings { get; } = new();
         public bool? IsSelected { get; set; }
@@ -97,11 +99,16 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
         {
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto")
         };
-        string[] labels = ["最近使用", "技能", "MCP"];
+        TabItem[] tabs =
+        [
+            new("最近使用", TablerIconKind.Clock),
+            new("技能", TablerIconKind.Bulb),
+            new("MCP", TablerIconKind.Plug)
+        ];
         _category = getRecentIds().Count > 0 ? Category.Recent : Category.Skills;
         _tabs = new ListBox
         {
-            ItemsSource = labels,
+            ItemsSource = tabs,
             SelectedIndex = (int)_category,
             Focusable = false,
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -110,6 +117,27 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent
         };
+        _tabs.ItemTemplate = new FuncDataTemplate<TabItem>((item, _) =>
+        {
+            var content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            content.Children.Add(new TablerIcon
+            {
+                Kind = item.Icon,
+                Size = 14,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            content.Children.Add(new TextBlock
+            {
+                Text = item.Label,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            return content;
+        });
         _tabs.ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -263,19 +291,28 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
 
     private RowItem CreateRow(ContextEntry entry)
     {
+        // Category tabs already identify skills and MCPs, so only the mixed recent list
+        // needs a per-row icon to tell the two kinds apart.
+        var showIcon = _category == Category.Recent;
         var content = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("24,Auto,*"),
+            ColumnDefinitions = showIcon ? new ColumnDefinitions("24,Auto,*") : new ColumnDefinitions("Auto,*"),
             VerticalAlignment = VerticalAlignment.Center
         };
-        var icon = new TablerIcon
+        TablerIcon? icon = null;
+        var nameColumn = 0;
+        if (showIcon)
         {
-            Kind = entry.IsMcp ? TablerIconKind.Plug : TablerIconKind.Hammer,
-            Size = 16,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        content.Children.Add(icon);
+            icon = new TablerIcon
+            {
+                Kind = entry.IsMcp ? TablerIconKind.Plug : TablerIconKind.Bulb,
+                Size = 16,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            content.Children.Add(icon);
+            nameColumn = 1;
+        }
 
         var name = new TextBlock
         {
@@ -297,8 +334,8 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         BindResource(description, TextBlock.ForegroundProperty, MutedColorKey, _rowBindings);
-        Grid.SetColumn(name, 1);
-        Grid.SetColumn(description, 2);
+        Grid.SetColumn(name, nameColumn);
+        Grid.SetColumn(description, nameColumn + 1);
         content.Children.Add(name);
         content.Children.Add(description);
 
@@ -441,13 +478,15 @@ internal sealed class PickerPanel : SmoothBorder, IDisposable
             {
                 // Border registers its own Background, distinct from SmoothBorder.Background.
                 BindResource(item.Border, Border.BackgroundProperty, AccentSurfaceColorKey, item.SelectionBindings);
-                BindResource(item.Icon, TablerIconBase.ForegroundProperty, AccentColorKey, item.SelectionBindings);
+                if (item.Icon != null)
+                    BindResource(item.Icon, TablerIconBase.ForegroundProperty, AccentColorKey, item.SelectionBindings);
                 BindResource(item.Name, TextBlock.ForegroundProperty, AccentColorKey, item.SelectionBindings);
             }
             else
             {
                 item.Border.Background = Brushes.Transparent;
-                BindResource(item.Icon, TablerIconBase.ForegroundProperty, MutedColorKey, item.SelectionBindings);
+                if (item.Icon != null)
+                    BindResource(item.Icon, TablerIconBase.ForegroundProperty, MutedColorKey, item.SelectionBindings);
                 BindResource(item.Name, TextBlock.ForegroundProperty, ForegroundColorKey, item.SelectionBindings);
             }
         }

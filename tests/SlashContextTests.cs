@@ -13,6 +13,7 @@ using Everywhere.Skills;
 using Everywhere.Views;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Tabler.Avalonia;
 
 namespace SlashContext.Tests;
 
@@ -224,6 +225,9 @@ public sealed class SlashContextTests
                 "Category tabs must be laid out horizontally.");
             Assert.That(secondTab.Bounds.Y, Is.EqualTo(firstTab.Bounds.Y).Within(0.5),
                 "Category tabs must share one row.");
+            Assert.That(tabs.GetVisualDescendants().OfType<TablerIcon>().Select(icon => icon.Kind),
+                Is.EqualTo(new TablerIconKind?[] { TablerIconKind.Clock, TablerIconKind.Bulb, TablerIconKind.Plug }),
+                "Category tabs must show the built-in Clock, Bulb and Plug Tabler icons.");
             var inputTop = inputOrigin!.Value.Y;
             Assert.That(Canvas.GetLeft(picker), Is.EqualTo(inputOrigin.Value.X).Within(0.5),
                 "The floating picker must stay aligned with the composer.");
@@ -301,6 +305,143 @@ public sealed class SlashContextTests
             Assert.That(tags.Children.Count, Is.EqualTo(1), "A selected chip must appear in the composer.");
             Assert.That(window.ViewModel.ChatInputAreaText ?? string.Empty, Is.Empty,
                 "Enter in the picker must not submit the chat message.");
+        }
+        finally
+        {
+            window.Close();
+            await host.DrainUIAsync();
+        }
+    }
+
+    [EverywhereModTest]
+    public async Task ChatWindow_Slash_Trigger_ReopensAfterDismissal_AndHandlesTextBeforeSlash()
+    {
+        var host = ModTestHost.Current;
+        var window = host.Services.GetRequiredService<ChatWindow>();
+        try
+        {
+            window.Show();
+            await host.DrainUIAsync();
+            var picker = window.GetVisualDescendants().OfType<Control>()
+                .First(control => control.GetType().FullName == "SlashContext.PickerPanel");
+            var input = window.GetVisualDescendants().OfType<ChatInputArea>().First();
+            var editor = input.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().First();
+            editor.TextArea.Focus();
+            editor.Focus();
+
+            async Task SetText(string text)
+            {
+                editor.Text = text;
+                editor.CaretOffset = text.Length;
+                await host.DrainUIAsync();
+            }
+
+            await SetText("/");
+            Assert.That(picker.IsVisible, Is.True, "Typing a slash must open the picker.");
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await host.DrainUIAsync();
+            Assert.That(picker.IsVisible, Is.False, "Escape must close the picker.");
+
+            await SetText(string.Empty);
+            await SetText("/");
+            Assert.That(picker.IsVisible, Is.True, "Retyping a slash after dismissal must reopen the picker.");
+
+            await SetText("hello/");
+            Assert.That(picker.IsVisible, Is.True, "A slash after existing text must open the picker without a leading space.");
+            var baselineRows = picker.GetVisualDescendants().OfType<Border>().Count(border => border.Tag != null);
+
+            await SetText("//");
+            Assert.That(picker.IsVisible, Is.True, "Consecutive slashes must keep the picker open.");
+            var repeatedRows = picker.GetVisualDescendants().OfType<Border>().Count(border => border.Tag != null);
+            Assert.That(repeatedRows, Is.EqualTo(baselineRows),
+                "Consecutive slashes must keep the empty-query list unchanged.");
+
+            if (baselineRows > 0)
+            {
+                await SetText("hello/");
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await host.DrainUIAsync();
+                Assert.That(editor.Text ?? string.Empty, Is.EqualTo("hello"),
+                    "Choosing must remove only the slash trigger, keeping the preceding text.");
+
+                await SetText("//");
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await host.DrainUIAsync();
+                Assert.That(editor.Text ?? string.Empty, Is.EqualTo(string.Empty),
+                    "Choosing from consecutive slashes must remove the whole trigger.");
+            }
+
+            await SetText(string.Empty);
+        }
+        finally
+        {
+            window.Close();
+            await host.DrainUIAsync();
+        }
+    }
+
+    [EverywhereModTest]
+    public async Task ChatWindow_Picker_Icons_FollowCategoryAndRecentRows()
+    {
+        var host = ModTestHost.Current;
+        var window = host.Services.GetRequiredService<ChatWindow>();
+        try
+        {
+            window.Show();
+            await host.DrainUIAsync();
+            var picker = window.GetVisualDescendants().OfType<Control>()
+                .First(control => control.GetType().FullName == "SlashContext.PickerPanel");
+            var input = window.GetVisualDescendants().OfType<ChatInputArea>().First();
+            var editor = input.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().First();
+            var tabs = picker.GetVisualDescendants().OfType<ListBox>().First();
+            var tags = window.GetVisualDescendants().OfType<WrapPanel>().First(panel =>
+                panel.GetVisualParent() is StackPanel slot && slot.Children.OfType<TextBlock>().Any());
+            editor.Text = "/";
+            editor.CaretOffset = 1;
+            editor.TextArea.Focus();
+            editor.Focus();
+            await host.DrainUIAsync();
+            Assert.That(picker.IsVisible, Is.True);
+
+            tabs.SelectedIndex = 1;
+            await host.DrainUIAsync();
+            var skillRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
+            if (skillRows.Length == 0)
+            {
+                Assert.Ignore("The headless test host exposes no skills to choose.");
+            }
+            Assert.That(skillRows.All(row => !row.GetVisualDescendants().OfType<TablerIcon>().Any()), Is.True,
+                "Skill rows must not repeat an icon that the category tab already shows.");
+
+            tabs.SelectedIndex = 2;
+            await host.DrainUIAsync();
+            var mcpRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
+            Assert.That(mcpRows.All(row => !row.GetVisualDescendants().OfType<TablerIcon>().Any()), Is.True,
+                "MCP rows must not repeat an icon that the category tab already shows.");
+
+            tabs.SelectedIndex = 1;
+            await host.DrainUIAsync();
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await host.DrainUIAsync();
+            Assert.That(tags.GetVisualDescendants().OfType<TablerIcon>().Any(icon => icon.Kind == TablerIconKind.Bulb), Is.True,
+                "A selected skill chip must use the Bulb icon.");
+
+            editor.Text = "/";
+            editor.CaretOffset = 1;
+            await host.DrainUIAsync();
+            tabs.SelectedIndex = 0;
+            await host.DrainUIAsync();
+            var recentRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
+            Assert.That(recentRows, Is.Not.Empty, "The chosen skill must appear in the recent list.");
+            var recentIcons = recentRows[0].GetVisualDescendants().OfType<TablerIcon>().ToArray();
+            Assert.That(recentIcons.Select(icon => icon.Kind), Is.EqualTo(new[] { TablerIconKind.Bulb }),
+                "Recent rows mix both kinds, so each row must show its own Bulb or Plug icon.");
+            Assert.That(picker.GetVisualDescendants().OfType<TablerIcon>().Any(icon => icon.Kind == TablerIconKind.Hammer),
+                Is.False, "The old Hammer icon must no longer be used.");
+
+            editor.Text = string.Empty;
+            editor.CaretOffset = 0;
+            await host.DrainUIAsync();
         }
         finally
         {

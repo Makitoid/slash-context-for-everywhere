@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="900" viewBox="0 0 1280 900" font-family="'Microsoft YaHei', 'Segoe UI', sans-serif">
+  <defs>
+    <marker id="arrowHost" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrowMod" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrowGap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="900" fill="#FFFFFF"/>
+
+  <text x="40" y="44" font-size="24" font-weight="700" fill="#0F172A">技能随行（SlashContext）0.3.0 架构图</text>
+  <text x="40" y="70" font-size="13" fill="#475569">检查对象：模组如何把技能与 MCP 附加到对话；左侧为宿主 Everywhere 的正规附件路径，右侧为本模组当前实际挂接路径（本次仅检查与绘图，未修改该路径）</text>
+
+  <!-- Host panel -->
+  <rect x="40" y="92" width="560" height="748" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="64" y="122" font-size="16" font-weight="700" fill="#1D4ED8">宿主 Everywhere：正规附件路径（当前版本）</text>
+
+  <rect x="64" y="140" width="240" height="64" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="184" y="166" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">ChatInputArea / ChatWindowViewModel</text>
+  <text x="184" y="188" text-anchor="middle" font-size="12" fill="#475569">输入框与消息提交</text>
+
+  <rect x="336" y="140" width="240" height="64" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="456" y="166" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">ChatInputDraft</text>
+  <text x="456" y="188" text-anchor="middle" font-size="12" fill="#475569">AttachmentsSource（附件集合）</text>
+
+  <line x1="306" y1="172" x2="332" y2="172" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowHost)"/>
+
+  <rect x="64" y="236" width="512" height="64" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="320" y="262" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">UserChatMessage(content, attachments)</text>
+  <text x="320" y="284" text-anchor="middle" font-size="12" fill="#475569">附件随用户消息进入对话图并持久化</text>
+
+  <line x1="456" y1="206" x2="456" y2="232" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowHost)"/>
+
+  <rect x="64" y="336" width="240" height="92" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="184" y="362" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">ChatHistoryBuilder</text>
+  <text x="184" y="384" text-anchor="middle" font-size="12" fill="#475569">CaptureModelInputAsync</text>
+  <text x="184" y="404" text-anchor="middle" font-size="12" fill="#475569">CaptureAttachment(switch)</text>
+
+  <rect x="336" y="336" width="240" height="92" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="456" y="362" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">MEAI 模型输入</text>
+  <text x="456" y="384" text-anchor="middle" font-size="12" fill="#475569">TextContent / 图像内容</text>
+  <text x="456" y="404" text-anchor="middle" font-size="12" fill="#475569">&lt;Attachment type="…"&gt; 文本块</text>
+
+  <line x1="184" y1="302" x2="184" y2="332" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowHost)"/>
+  <line x1="306" y1="382" x2="332" y2="382" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowHost)"/>
+
+  <rect x="64" y="458" width="512" height="132" rx="10" fill="#FEF2F2" stroke="#F87171" stroke-width="1.5"/>
+  <text x="84" y="486" font-size="14" font-weight="700" fill="#B91C1C">可拓展性问题（图中对话所指）</text>
+  <text x="84" y="512" font-size="12" fill="#7F1D1D">• ChatAttachment 是封闭的 MessagePack Union（0–3 四种内置类型）</text>
+  <text x="84" y="534" font-size="12" fill="#7F1D1D">• 序列化 Formatter 与 CaptureAttachment 的 switch 均硬编码</text>
+  <text x="84" y="556" font-size="12" fill="#7F1D1D">• mod 无法安全新增附件类型 → 宿主作者计划增强此扩展点</text>
+  <line x1="456" y1="430" x2="456" y2="454" stroke="#DC2626" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrowGap)"/>
+
+  <rect x="64" y="618" width="512" height="78" rx="10" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="84" y="646" font-size="13" font-weight="700" fill="#334155">宿主原生技能提示（另一条既有路径）</text>
+  <text x="84" y="668" font-size="12" fill="#475569">ISkillManager / ISkillPromptProvider → ScopedPromptRenderer</text>
+  <text x="84" y="686" font-size="12" fill="#475569">通过 SystemPrompt 占位符注入技能说明，不经过附件集合</text>
+
+  <rect x="64" y="720" width="512" height="96" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="84" y="748" font-size="13" font-weight="700" fill="#334155">扩展点现状</text>
+  <text x="84" y="770" font-size="12" fill="#475569">• ComposerAttachmentsMenu 只允许贡献菜单项，不能新增附件类型</text>
+  <text x="84" y="790" font-size="12" fill="#475569">• ChatSlotIds.ComposerAbove 可放置模组视图，但不等于用户消息附件</text>
+  <text x="84" y="806" font-size="12" fill="#475569">• 结论：现有 API 没有“会话级技能/MCP 选择”的正规载体</text>
+
+  <!-- Mod panel -->
+  <rect x="640" y="92" width="600" height="748" rx="14" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="664" y="122" font-size="16" font-weight="700" fill="#B45309">SlashContext 模组：当前挂接路径（0.3.0）</text>
+
+  <rect x="664" y="140" width="552" height="74" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="940" y="166" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">ComposerController + PickerPanel</text>
+  <text x="940" y="188" text-anchor="middle" font-size="12" fill="#78350F">ComposerAbove 插槽（IChatUIRegistry.Contribute）+ OverlayLayer 浮层</text>
+
+  <rect x="664" y="242" width="264" height="92" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="796" y="268" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">斜杠触发与键盘交互</text>
+  <text x="796" y="290" text-anchor="middle" font-size="12" fill="#78350F">监听 ChatTextEditor 文本 / 光标</text>
+  <text x="796" y="308" text-anchor="middle" font-size="12" fill="#78350F">MonoMod Hook：HandleKeyDown</text>
+  <text x="796" y="326" text-anchor="middle" font-size="12" fill="#78350F">Enter / Tab 选择 · Esc 关闭</text>
+
+  <rect x="952" y="242" width="264" height="92" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="1084" y="268" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">ContextSelections</text>
+  <text x="1084" y="290" text-anchor="middle" font-size="12" fill="#78350F">Dictionary&lt;Guid, Selection&gt;</text>
+  <text x="1084" y="308" text-anchor="middle" font-size="12" fill="#78350F">内存态，按对话隔离</text>
+  <text x="1084" y="326" text-anchor="middle" font-size="12" fill="#78350F">recent.json 持久化最近 30 项</text>
+
+  <line x1="796" y1="216" x2="796" y2="238" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+  <line x1="1084" y1="216" x2="1084" y2="238" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+
+  <rect x="664" y="364" width="552" height="58" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+  <text x="940" y="388" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">ContextEntry 目录</text>
+  <text x="940" y="408" text-anchor="middle" font-size="12" fill="#78350F">ISkillManager（已启用技能）+ IChatPluginManager.McpPlugins（有效 MCP）</text>
+
+  <line x1="1084" y1="336" x2="1084" y2="360" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+
+  <rect x="664" y="462" width="264" height="126" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="796" y="488" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">Hook：CaptureModelInputAsync</text>
+  <text x="796" y="512" text-anchor="middle" font-size="12" fill="#78350F">SlashContextMod.CaptureInput</text>
+  <text x="796" y="532" text-anchor="middle" font-size="12" fill="#78350F">AppendSkills(context, systemPrompt)</text>
+  <text x="796" y="552" text-anchor="middle" font-size="12" fill="#78350F">把技能正文 + 文件路径拼到</text>
+  <text x="796" y="570" text-anchor="middle" font-size="12" fill="#78350F">systemPrompt 字符串末尾</text>
+
+  <rect x="952" y="462" width="264" height="126" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="1084" y="488" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">Hook：CreateScopeAsync</text>
+  <text x="1084" y="512" text-anchor="middle" font-size="12" fill="#78350F">SlashContextMod.CreateScope</text>
+  <text x="1084" y="532" text-anchor="middle" font-size="12" fill="#78350F">ConversationToolRules(IToolRulesets)</text>
+  <text x="1084" y="552" text-anchor="middle" font-size="12" fill="#78350F">仅放行已选 mcp.* 插件</text>
+  <text x="1084" y="570" text-anchor="middle" font-size="12" fill="#78350F">其他插件回退宿主继承规则</text>
+
+  <path d="M 1084 424 L 1084 444 L 796 444 L 796 458" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+  <path d="M 1084 424 L 1084 458" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+
+  <rect x="664" y="628" width="552" height="62" rx="10" fill="#FFF7ED" stroke="#D97706" stroke-width="1.5"/>
+  <text x="940" y="654" text-anchor="middle" font-size="13" font-weight="700" fill="#7C2D12">宿主原方法（original）继续执行</text>
+  <text x="940" y="676" text-anchor="middle" font-size="12" fill="#78350F">模型请求携带追加后的 systemPrompt · 工具作用域只包含选中的 MCP</text>
+
+  <line x1="796" y1="590" x2="796" y2="624" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+  <line x1="1084" y1="590" x2="1084" y2="624" stroke="#D97706" stroke-width="2" marker-end="url(#arrowMod)"/>
+
+  <rect x="664" y="712" width="552" height="108" rx="10" fill="#FEF2F2" stroke="#F87171" stroke-width="1.5"/>
+  <text x="684" y="738" font-size="13" font-weight="700" fill="#B91C1C">未走正规附件路径的后果</text>
+  <text x="684" y="760" font-size="12" fill="#7F1D1D">• 技能不是 ChatAttachment：不进 UserChatMessage、不随草稿持久化、不显示为芯片</text>
+  <text x="684" y="780" font-size="12" fill="#7F1D1D">• 选择保存在模组内存；重启或重载模组后需重选，仅最近使用记录保留</text>
+  <text x="684" y="800" font-size="12" fill="#7F1D1D">• 依赖 MonoMod Hook 挂接宿主内部方法；对话隔离键为 ChatContext.Root.Data.Metadata.Id</text>
+
+  <text x="40" y="878" font-size="12" fill="#64748B">读法：蓝色 = 宿主正规附件管线 · 橙色 = 本模组挂接路径 · 红色 = 扩展性缺口与限制</text>
+</svg>

@@ -36,7 +36,7 @@ internal sealed class ComposerController : IDisposable
     private bool _isDisposed;
     private bool _isUpdating;
     private bool _isRefreshPending;
-    private string? _dismissedText;
+    private bool _isDismissed;
     private int _slashOffset = -1;
     private int _queryLength;
 
@@ -118,8 +118,8 @@ internal sealed class ComposerController : IDisposable
         }
         if (_editor != null)
         {
-            _editor.TextChanged -= OnEditorChanged;
-            _editor.TextArea.Caret.PositionChanged -= OnEditorChanged;
+            _editor.TextChanged -= OnEditorTextChanged;
+            _editor.TextArea.Caret.PositionChanged -= OnEditorCaretChanged;
         }
         _picker.Dispose();
         _tags.Children.Clear();
@@ -167,14 +167,14 @@ internal sealed class ComposerController : IDisposable
             {
                 if (editor != null)
                 {
-                    editor.TextChanged -= OnEditorChanged;
-                    editor.TextArea.Caret.PositionChanged -= OnEditorChanged;
+                    editor.TextChanged -= OnEditorTextChanged;
+                    editor.TextArea.Caret.PositionChanged -= OnEditorCaretChanged;
                 }
                 _editor = resolved;
                 if (resolved != null)
                 {
-                    resolved.TextChanged += OnEditorChanged;
-                    resolved.TextArea.Caret.PositionChanged += OnEditorChanged;
+                    resolved.TextChanged += OnEditorTextChanged;
+                    resolved.TextArea.Caret.PositionChanged += OnEditorCaretChanged;
                 }
                 Serilog.Log.Information("SlashContext: composer editor resolved ({Found})", resolved != null);
             }
@@ -214,7 +214,16 @@ internal sealed class ComposerController : IDisposable
         }
     }
 
-    private void OnEditorChanged(object? sender, EventArgs args)
+    private void OnEditorTextChanged(object? sender, EventArgs args)
+    {
+        if (!_isUpdating)
+        {
+            _isDismissed = false;
+        }
+        ScheduleRefresh();
+    }
+
+    private void OnEditorCaretChanged(object? sender, EventArgs args)
     {
         ScheduleRefresh();
     }
@@ -230,6 +239,10 @@ internal sealed class ComposerController : IDisposable
             return;
         }
         EnsureReferences();
+        if (!_isUpdating)
+        {
+            _isDismissed = false;
+        }
         ScheduleRefresh();
     }
 
@@ -257,22 +270,40 @@ internal sealed class ComposerController : IDisposable
         {
             return;
         }
-        var text = _editor.Text ?? string.Empty;
-        var caret = Math.Clamp(_editor.CaretOffset, 0, text.Length);
-        var start = caret;
-        while (start > 0 && !char.IsWhiteSpace(text[start - 1]) && text[start - 1] != ChatTextEditor.ObjectReplacementCharacter)
-        {
-            start--;
-        }
-        if (start >= caret || text[start] != '/' || text == _dismissedText)
+        if (_isDismissed)
         {
             _picker.IsVisible = false;
             return;
         }
-        _dismissedText = null;
-        _slashOffset = start;
-        _queryLength = caret - start;
-        _picker.Refresh(text[(start + 1)..caret]);
+        var text = _editor.Text ?? string.Empty;
+        var caret = Math.Clamp(_editor.CaretOffset, 0, text.Length);
+        var tokenStart = caret;
+        while (tokenStart > 0 && !char.IsWhiteSpace(text[tokenStart - 1]) &&
+               text[tokenStart - 1] != ChatTextEditor.ObjectReplacementCharacter)
+        {
+            tokenStart--;
+        }
+        if (tokenStart >= caret)
+        {
+            _picker.IsVisible = false;
+            return;
+        }
+        // Trigger on the last slash of the current token so it works after existing text,
+        // and collapse consecutive slashes into one empty-query trigger.
+        var slashIndex = text.LastIndexOf('/', caret - 1, caret - tokenStart);
+        if (slashIndex < 0)
+        {
+            _picker.IsVisible = false;
+            return;
+        }
+        var triggerStart = slashIndex;
+        while (triggerStart > tokenStart && text[triggerStart - 1] == '/')
+        {
+            triggerStart--;
+        }
+        _slashOffset = triggerStart;
+        _queryLength = caret - triggerStart;
+        _picker.Refresh(text[(slashIndex + 1)..caret]);
         _picker.IsVisible = true;
         UpdateOverlayPlacement();
     }
@@ -319,7 +350,7 @@ internal sealed class ComposerController : IDisposable
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
             content.Children.Add(new TablerIcon
             {
-                Kind = entry.IsMcp ? TablerIconKind.Plug : TablerIconKind.Hammer,
+                Kind = entry.IsMcp ? TablerIconKind.Plug : TablerIconKind.Bulb,
                 Width = 15,
                 Height = 15,
                 VerticalAlignment = VerticalAlignment.Center
@@ -380,7 +411,7 @@ internal sealed class ComposerController : IDisposable
             if (!_isDisposed)
             {
                 Dismiss();
-                _dismissedText = null;
+                _isDismissed = false;
                 RenderTags();
             }
         });
@@ -398,7 +429,7 @@ internal sealed class ComposerController : IDisposable
     private void Dismiss()
     {
         _picker.IsVisible = false;
-        _dismissedText = _editor?.Text;
+        _isDismissed = true;
     }
 
     private void OnWindowLayoutUpdated(object? sender, EventArgs args)
