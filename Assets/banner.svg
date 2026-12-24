@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="460" viewBox="0 0 1400 460" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
   <title id="title">技能随行</title>
   <desc id="desc">在 Everywhere 聊天输入框输入斜杠，打开技能与 MCP 选择面板，并以宿主附件芯片加入对话。</desc>
   <defs>
@@ -17,12 +17,12 @@
     </filter>
   </defs>
 
-  <rect width="1400" height="460" rx="28" fill="url(#bg)"/>
-  <circle cx="118" cy="78" r="86" fill="#ddd6fe" opacity="0.55"/>
-  <circle cx="1308" cy="398" r="110" fill="#bae6fd" opacity="0.45"/>
-  <circle cx="1040" cy="36" r="48" fill="#fbcfe8" opacity="0.4"/>
+  <rect width="1280" height="400" rx="28" fill="url(#bg)"/>
+  <circle cx="118" cy="68" r="86" fill="#ddd6fe" opacity="0.55"/>
+  <circle cx="1190" cy="338" r="110" fill="#bae6fd" opacity="0.45"/>
+  <circle cx="980" cy="32" r="48" fill="#fbcfe8" opacity="0.4"/>
 
-  <g transform="translate(52 86)">
+  <g transform="translate(52 72)">
     <rect x="0" y="0" width="92" height="92" rx="24" fill="#ffffff" stroke="#c4b5fd" stroke-width="2"/>
     <rect x="14" y="16" width="64" height="42" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
     <circle cx="26" cy="28" r="4.5" fill="#8b5cf6"/>
@@ -34,23 +34,21 @@
     <rect x="42" y="67" width="2.4" height="9" rx="1.2" fill="#8b5cf6"/>
   </g>
 
-  <text x="164" y="136" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="52" font-weight="700" fill="#1e1b4b">技能随行</text>
-  <text x="166" y="174" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="20" fill="#4338ca">Skill Companion for Everywhere</text>
-  <text x="166" y="214" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="17" fill="#475569">在聊天输入框键入 / ，挑选技能与 MCP，</text>
-  <text x="166" y="240" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="17" fill="#475569">并以宿主附件加入当前对话。</text>
+  <text x="164" y="122" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="52" font-weight="700" fill="#1e1b4b">技能随行</text>
+  <text x="166" y="160" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="20" fill="#4338ca">Skill Companion for Everywhere</text>
+  <text x="166" y="200" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="17" fill="#475569">在聊天输入框键入 / ，挑选技能与 MCP，</text>
+  <text x="166" y="226" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="17" fill="#475569">并以宿主附件加入当前对话。</text>
 
-  <g transform="translate(166 278)">
+  <g transform="translate(166 258)">
     <rect x="0" y="0" width="156" height="40" rx="20" fill="#ede9fe"/>
     <circle cx="22" cy="20" r="7.5" fill="#8b5cf6"/>
     <text x="38" y="26" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="#5b21b6">技能附件</text>
     <rect x="170" y="0" width="156" height="40" rx="20" fill="#dbeafe"/>
     <circle cx="192" cy="20" r="7.5" fill="#2563eb"/>
     <text x="208" y="26" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="#1d4ed8">MCP 附件</text>
-    <rect x="340" y="0" width="118" height="40" rx="20" fill="#fce7f3"/>
-    <text x="368" y="26" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="600" fill="#be185d">v1.0.0</text>
   </g>
 
-  <g filter="url(#soft)" transform="translate(700 24)">
+  <g filter="url(#soft)" transform="translate(748 28) scale(0.76)">
     <rect x="0" y="0" width="664" height="286" rx="18" fill="#ffffff" stroke="#e5e7eb" stroke-width="1.4"/>
 
     <g transform="translate(18 16)" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
