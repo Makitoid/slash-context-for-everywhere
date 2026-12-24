@@ -45,6 +45,12 @@
 
 在 `tests` 目录运行 `dotnet test -c Release` 执行集成验证。
 
+## 发布
+
+先更新 `SlashContext.csproj` 中的 `Version`，提交后推送对应的 `vX.Y.Z` 标签。GitHub Actions 会校验标签与版本是否一致，在 GitHub 托管的 Windows runner 上构建、测试、打包并生成 SLSA 构建溯源；校验通过后创建 GitHub Release。
+
+[官方源自动更新配置草案](registry/mods/makitoid.slash-context/mod.json)记录已发布版本的下载地址、SHA-256 和构建溯源。发布工作流会在 Release 创建后回写这份草案。官方源的可信自动更新须由维护者审核启用；获批前仍需通过 PR 更新 [everywhere-mod-registry](https://github.com/Sylinko/everywhere-mod-registry)。
+
 ## 宿主集成
 
 界面通过 `everywhere.api` 的输入区插槽注册。技能与 MCP 选择写入宿主 `ModAttachment`，MCP 工具筛选通过 `IChatToolRulesetRegistry` 注入。选择面板的键盘处理仍使用可撤销的窗口按键挂钩。

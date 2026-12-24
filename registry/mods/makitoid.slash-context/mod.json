@@ -1,0 +1,57 @@
+{
+  "$schema": "../../schemas/mod.schema.json",
+  "id": "makitoid.slash-context",
+  "category": "tools",
+  "keywords": [
+    "slash",
+    "slash commands",
+    "skills",
+    "mcp",
+    "composer",
+    "picker",
+    "context",
+    "技能",
+    "输入框",
+    "选择器",
+    "上下文"
+  ],
+  "autoupdate": {
+    "provider": "github-release",
+    "repo": "Makitoid/slash-context-for-everywhere",
+    "assetPattern": "^makitoid\\.slash-context-([0-9]+\\.[0-9]+\\.[0-9]+)\\.zip$",
+    "workflow": ".github/workflows/build-release.yml",
+    "channel": "stable",
+    "includePrerelease": false
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "sourceUrl": "https://github.com/Makitoid/slash-context-for-everywhere/releases/download/v1.0.0/makitoid.slash-context-1.0.0.zip",
+      "sha256": "d3f634a53b12e557b0245f139609b05d8cb7e51f835b35d4a4d51eb25a2d33a9",
+      "channels": [
+        "stable"
+      ],
+      "publishedAt": 1798089013,
+      "provenance": {
+        "type": "github-attestation-slsa-v1",
+        "repository": "Makitoid/slash-context-for-everywhere",
+        "commit": "2d5737c31203d71ff342fabf2d990b948954214d",
+        "workflow": ".github/workflows/build-release.yml",
+        "verifiedAt": 1798088994
+      }
+    },
+    {
+      "version": "0.2.6",
+      "sourceUrl": "https://github.com/Makitoid/slash-context-for-everywhere/releases/download/v0.2.6/makitoid.slash-context-0.2.6.zip",
+      "sha256": "efbcd7aa38f92177f4fdcae3630d4b22d1a5ac00ec1cb26516a13bb306c25a3b",
+      "publishedAt": 1797942768,
+      "provenance": {
+        "type": "github-attestation-slsa-v1",
+        "repository": "Makitoid/slash-context-for-everywhere",
+        "commit": "ddfbbf8ee0968ed0b4718e1ed16e31592f7b2f95",
+        "workflow": ".github/workflows/build-release.yml",
+        "verifiedAt": 1797942768
+      }
+    }
+  ]
+}
