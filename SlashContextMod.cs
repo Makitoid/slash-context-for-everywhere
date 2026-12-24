@@ -1,13 +1,11 @@
 using System.Reflection;
+using System.Runtime.Loader;
 using Avalonia.Threading;
-using Everywhere.AI;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
-using Everywhere.Harness;
 using Everywhere.I18N;
 using Everywhere.Modding.Abstractions;
 using Everywhere.Mods.Api;
-using Everywhere.Prompting;
 using Everywhere.Skills;
 using Everywhere.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,29 +14,42 @@ using MonoMod.RuntimeDetour;
 namespace SlashContext;
 
 /// <summary>
-/// Adds conversation-scoped skill and MCP selection to the chat composer.
+/// Adds slash-command skill and MCP selection to the chat composer through host-owned attachments.
 /// </summary>
 public sealed class SlashContextMod : IMod, IAsyncDisposable
 {
-    private readonly List<IDisposable> _registrations = [];
     private readonly List<ComposerController> _composers = [];
     private IModContext? _context;
-    private ContextSelections? _selections;
+    private Hook? _windowKeyHook;
+    private IDisposable? _chatContribution;
 
     /// <inheritdoc />
     public async ValueTask InitializeAsync(IModContext context, CancellationToken cancellationToken)
     {
         _context = context;
-        _selections = new ContextSelections(
-            context.Services.GetRequiredService<ISkillManager>(),
-            context.Services.GetRequiredService<IChatPluginManager>(), context.DataDirectory);
+        var skills = context.Services.GetRequiredService<ISkillManager>();
+        var plugins = context.Services.GetRequiredService<IChatPluginManager>();
+        var attachmentRegistry = context.Services.GetRequiredService<IModAttachmentRegistry>();
+        var rulesetRegistry = context.Services.GetRequiredService<IChatToolRulesetRegistry>();
 
-        AddHook(typeof(ChatPluginManager), nameof(ChatPluginManager.CreateScopeAsync),
-            BindingFlags.Instance | BindingFlags.Public, (ScopeHook)CreateScope);
-        AddHook(typeof(ChatHistoryBuilder), nameof(ChatHistoryBuilder.CaptureModelInputAsync),
-            BindingFlags.Static | BindingFlags.Public, (CaptureHook)CaptureInput);
-        AddHook(typeof(ChatWindow), "HandleKeyDown",
-            BindingFlags.Instance | BindingFlags.NonPublic, (WindowKeyHook)HandleWindowKey);
+        var selections = new ContextSelections(skills, plugins, context.DataDirectory);
+        var skillHandler = new SkillAttachmentHandler(skills);
+        var mcpHandler = new McpAttachmentHandler();
+        var factory = new SlashAttachmentFactory(context, skillHandler, mcpHandler);
+        var mcpTypeId = SlashAttachmentIds.McpTypeId(attachmentRegistry, context);
+
+        context.Register(attachmentRegistry.Register(context, skillHandler));
+        context.Register(attachmentRegistry.Register(context, mcpHandler));
+        context.Register(rulesetRegistry.Register(
+            context,
+            rulesetContext =>
+            {
+                var selected = SlashAttachmentQueries.CollectMcpPluginKeys(rulesetContext, mcpTypeId, mcpHandler);
+                return selected.Count > 0 ? new SelectedMcpRulesets(selected) : null;
+            },
+            order: ChatToolRulesetOrder.Default));
+
+        AddWindowKeyHook();
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -46,7 +57,7 @@ public sealed class SlashContextMod : IMod, IAsyncDisposable
             {
                 throw new InvalidOperationException("The Everywhere chat extension API is unavailable.");
             }
-            _registrations.Add(chat.UI.Contribute(ChatSlotIds.ComposerAbove, new ChatViewContribution
+            _chatContribution = chat.UI.Contribute(ChatSlotIds.ComposerAbove, new ChatViewContribution
             {
                 Id = "makitoid.slash-context.picker",
                 TitleKey = new DirectLocaleKey("技能与 MCP"),
@@ -56,25 +67,26 @@ public sealed class SlashContextMod : IMod, IAsyncDisposable
                     {
                         return new ChatSurfaceViewLease(new Avalonia.Controls.Border(), null);
                     }
-                    var controller = new ComposerController(surface.Window, _selections);
+                    var controller = new ComposerController(surface.Window, selections, factory);
                     _composers.Add(controller);
                     return new ChatSurfaceViewLease(controller.View, controller);
                 }
-            }));
+            });
+            context.Register(_chatContribution);
         }, DispatcherPriority.Normal, cancellationToken);
     }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        _windowKeyHook?.Dispose();
+        _windowKeyHook = null;
+
         if (_context?.StopReason != ModStopReason.Exit)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                foreach (var registration in _registrations.AsEnumerable().Reverse())
-                {
-                    registration.Dispose();
-                }
+                _chatContribution?.Dispose();
                 foreach (var composer in _composers)
                 {
                     composer.Dispose();
@@ -84,50 +96,26 @@ public sealed class SlashContextMod : IMod, IAsyncDisposable
         }
         else
         {
-            foreach (var registration in _registrations.AsEnumerable().Reverse())
-            {
-                if (registration is Hook)
-                {
-                    registration.Dispose();
-                }
-            }
+            _composers.Clear();
         }
-        _registrations.Clear();
-        _selections = null;
+
+        _chatContribution = null;
         _context = null;
     }
 
-    private void AddHook(Type hostType, string methodName, BindingFlags flags, Delegate callback)
+    private void AddWindowKeyHook()
     {
-        var method = hostType.GetMethod(methodName, flags);
+        var method = typeof(ChatWindow).GetMethod("HandleKeyDown", BindingFlags.Instance | BindingFlags.NonPublic);
         if (method == null)
         {
             throw new MissingMethodException(
-                $"Slash Context requires {hostType.FullName}.{methodName}, which is not available in this Everywhere version.");
+                "Slash Context requires Everywhere.Views.ChatWindow.HandleKeyDown, which is not available in this Everywhere version.");
         }
-        _registrations.Add(new Hook(method, callback));
-    }
 
-    private Task<IChatPluginScope> CreateScope(ScopeOriginal original, ChatPluginManager manager,
-        AssistantConfiguration configuration, ChatContext context, ChatMessageNode node,
-        IToolRulesets? rules, CancellationToken cancellationToken)
-    {
-        var selection = _selections?.Get(context.Root.Data.Metadata.Id);
-        if (selection?.HasMcpSelection == true)
+        using (AssemblyLoadContext.EnterContextualReflection(null))
         {
-            rules = new ConversationToolRules(rules, selection.Entries.Where(entry => entry.IsMcp)
-                .Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal));
+            _windowKeyHook = new Hook(method, (WindowKeyHook)HandleWindowKey);
         }
-        return original(manager, configuration, context, node, rules, cancellationToken);
-    }
-
-    private ValueTask<ChatModelInput> CaptureInput(CaptureOriginal original, IPromptRenderer renderer,
-        string systemPrompt, IReadOnlyList<Everywhere.Chat.ChatMessage> messages, Modalities modalities,
-        IReadOnlySet<ChatImageOccurrence>? images, CancellationToken cancellationToken,
-        ChatContext? context, string? dialect, bool supportsToolResultBlocks)
-    {
-        return original(renderer, _selections?.AppendSkills(context, systemPrompt) ?? systemPrompt,
-            messages, modalities, images, cancellationToken, context, dialect, supportsToolResultBlocks);
     }
 
     private void HandleWindowKey(WindowKeyOriginal original, ChatWindow window, object? sender, Avalonia.Input.KeyEventArgs args)
@@ -142,34 +130,6 @@ public sealed class SlashContextMod : IMod, IAsyncDisposable
         original(window, sender, args);
     }
 
-    private sealed class ConversationToolRules(IToolRulesets? inherited, HashSet<string> selected) : IToolRulesets
-    {
-        public bool? GetPluginRule(IChatPluginKey plugin)
-        {
-            return plugin.Key.StartsWith("mcp.", StringComparison.Ordinal)
-                ? selected.Contains(plugin.Key)
-                : inherited?.GetPluginRule(plugin);
-        }
-
-        public bool? GetFunctionRule(IChatPluginKey plugin, ChatFunction function)
-        {
-            return inherited?.GetFunctionRule(plugin, function);
-        }
-    }
-
-    private delegate Task<IChatPluginScope> ScopeOriginal(ChatPluginManager manager, AssistantConfiguration configuration,
-        ChatContext context, ChatMessageNode node, IToolRulesets? rules, CancellationToken cancellationToken);
-    private delegate Task<IChatPluginScope> ScopeHook(ScopeOriginal original, ChatPluginManager manager,
-        AssistantConfiguration configuration, ChatContext context, ChatMessageNode node,
-        IToolRulesets? rules, CancellationToken cancellationToken);
-    private delegate ValueTask<ChatModelInput> CaptureOriginal(IPromptRenderer renderer, string systemPrompt,
-        IReadOnlyList<Everywhere.Chat.ChatMessage> messages, Modalities modalities,
-        IReadOnlySet<ChatImageOccurrence>? images, CancellationToken cancellationToken,
-        ChatContext? context, string? dialect, bool supportsToolResultBlocks);
-    private delegate ValueTask<ChatModelInput> CaptureHook(CaptureOriginal original, IPromptRenderer renderer,
-        string systemPrompt, IReadOnlyList<Everywhere.Chat.ChatMessage> messages, Modalities modalities,
-        IReadOnlySet<ChatImageOccurrence>? images, CancellationToken cancellationToken,
-        ChatContext? context, string? dialect, bool supportsToolResultBlocks);
     private delegate void WindowKeyOriginal(ChatWindow window, object? sender, Avalonia.Input.KeyEventArgs args);
     private delegate void WindowKeyHook(WindowKeyOriginal original, ChatWindow window, object? sender, Avalonia.Input.KeyEventArgs args);
 }

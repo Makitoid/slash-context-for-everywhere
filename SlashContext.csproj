@@ -1,9 +1,9 @@
 <Project Sdk="Everywhere.Modding.Sdk/1.0.0-beta.5">
   <PropertyGroup>
-    <Version>0.3.0</Version>
+    <Version>1.0.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <EverywhereHostVersion>[1.0.0-canary.20261219.42,2.0.0-0)</EverywhereHostVersion>
+    <EverywhereHostVersion>[1.0.0-canary.20261223.44,2.0.0-0)</EverywhereHostVersion>
     <EverywhereModId>makitoid.slash-context</EverywhereModId>
     <EverywhereModCategory>productivity</EverywhereModCategory>
     <EverywhereModEntryType>SlashContext.SlashContextMod</EverywhereModEntryType>
@@ -22,6 +22,7 @@
       <Name>技能随行</Name>
       <Description>在聊天输入框中选择技能和 MCP，支持最近使用。</Description>
     </EverywhereModLocalization>
-    <Content Include="Assets/**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/icon.svg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets/banner.svg" />
   </ItemGroup>
 </Project>

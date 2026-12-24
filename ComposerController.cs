@@ -1,18 +1,17 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using Everywhere.Chat;
 using Everywhere.Views;
-using Tabler.Avalonia;
 
 namespace SlashContext;
 
@@ -25,36 +24,42 @@ internal sealed class ComposerController : IDisposable
     public StackPanel View { get; } = new() { Spacing = 6 };
 
     private readonly ContextSelections _selections;
-    private readonly WrapPanel _tags = new() { Orientation = Orientation.Horizontal };
+    private readonly SlashAttachmentFactory _attachments;
     private readonly PickerPanel _picker;
     private readonly TextBlock _error = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap };
+    private readonly HashSet<Guid> _knownUserNodes = [];
     private ChatInputArea? _input;
     private TextEditor? _editor;
     private OverlayLayer? _overlay;
+    private ChatData? _chatData;
     private double _placedLeft = double.NaN;
     private double _placedTop = double.NaN;
     private bool _isDisposed;
     private bool _isUpdating;
     private bool _isRefreshPending;
     private bool _isDismissed;
+    private bool _isRestoring;
     private int _slashOffset = -1;
     private int _queryLength;
 
-    public ComposerController(ChatWindow window, ContextSelections selections)
+    public ComposerController(ChatWindow window, ContextSelections selections, SlashAttachmentFactory attachments)
     {
         Window = window;
         _selections = selections;
+        _attachments = attachments;
         _picker = new PickerPanel(_selections.GetEntries, () => _selections.RecentIds, Choose)
         {
             IsVisible = false
         };
-        View.Children.Add(_tags);
+        _error[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("DestructiveColor");
         View.Children.Add(_error);
         View.AttachedToVisualTree += OnAttached;
         Window.LayoutUpdated += OnWindowLayoutUpdated;
         Window.AddHandler(TextBox.TextChangedEvent, OnComposerTextChanged, RoutingStrategies.Bubble);
         Window.ViewModel.ChatContextManager.PropertyChanged += OnConversationChanged;
+        Window.ViewModel.ChatAttachments.CollectionChanged += OnAttachmentsChanged;
         Window.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, true);
+        BindConversation();
     }
 
     public bool HandleKey(KeyEventArgs args)
@@ -109,6 +114,8 @@ internal sealed class ComposerController : IDisposable
         Window.LayoutUpdated -= OnWindowLayoutUpdated;
         Window.RemoveHandler(TextBox.TextChangedEvent, OnComposerTextChanged);
         Window.ViewModel.ChatContextManager.PropertyChanged -= OnConversationChanged;
+        Window.ViewModel.ChatAttachments.CollectionChanged -= OnAttachmentsChanged;
+        UnbindConversation();
         Window.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
         if (_overlay != null)
         {
@@ -122,7 +129,6 @@ internal sealed class ComposerController : IDisposable
             _editor.TextArea.Caret.PositionChanged -= OnEditorCaretChanged;
         }
         _picker.Dispose();
-        _tags.Children.Clear();
         View.Children.Clear();
         _input = null;
         _editor = null;
@@ -135,7 +141,7 @@ internal sealed class ComposerController : IDisposable
             return;
         }
         EnsureReferences();
-        RenderTags();
+        RestoreConversationAttachments();
     }
 
     /// <summary>
@@ -317,7 +323,29 @@ internal sealed class ComposerController : IDisposable
         _error.IsVisible = false;
         try
         {
-            _selections.Add(CurrentConversationId, entry);
+            var alreadyAttached = Window.ViewModel.ChatAttachments.OfType<ModAttachment>()
+                .Any(attachment => string.Equals(attachment.DeduplicationKey, entry.Id, StringComparison.Ordinal));
+            if (!alreadyAttached)
+            {
+                var attachment = _attachments.Create(entry);
+                if (!Window.ViewModel.TryAddAttachment(attachment))
+                {
+                    _error.Text = "无法添加附件，已达到当前对话的附件上限。";
+                    _error.IsVisible = true;
+                    return;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Serilog.Log.Warning(exception, "Unable to attach Slash Context selection");
+            _error.Text = "无法添加所选技能或 MCP。";
+            _error.IsVisible = true;
+            return;
+        }
+        try
+        {
+            _selections.Remember(entry);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -331,72 +359,11 @@ internal sealed class ComposerController : IDisposable
             _editor.Document.Remove(_slashOffset, _queryLength);
             _editor.CaretOffset = _slashOffset;
             Dismiss();
-            RenderTags();
             _input?.Focus();
         }
         finally
         {
             _isUpdating = false;
-        }
-    }
-
-    private Guid CurrentConversationId => Window.ViewModel.ChatContextManager.Current.Data.Metadata.Id;
-
-    private void RenderTags()
-    {
-        _tags.Children.Clear();
-        foreach (var entry in _selections.Get(CurrentConversationId).Entries)
-        {
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-            content.Children.Add(new TablerIcon
-            {
-                Kind = entry.IsMcp ? TablerIconKind.Plug : TablerIconKind.Bulb,
-                Width = 15,
-                Height = 15,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            content.Children.Add(new TextBlock
-            {
-                Text = entry.Name,
-                FontSize = 14,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            var remove = new Button
-            {
-                Content = "×",
-                Tag = entry.Id,
-                Padding = new Thickness(2, 0),
-                MinWidth = 18,
-                MinHeight = 18,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = new SolidColorBrush(Color.Parse("#388BFF"))
-            };
-            ToolTip.SetTip(remove, "移除 " + entry.Name);
-            remove.Click += OnRemoveClick;
-            content.Children.Add(remove);
-            var chip = new Border
-            {
-                Child = content,
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(9, 5),
-                Margin = new Thickness(0, 0, 6, 5),
-                Background = new SolidColorBrush(Color.Parse("#18388BFF"))
-            };
-            TextElement.SetForeground(chip, new SolidColorBrush(Color.Parse("#388BFF")));
-            ToolTip.SetTip(chip, entry.Description);
-            _tags.Children.Add(chip);
-        }
-        _tags.IsVisible = _tags.Children.Count > 0;
-    }
-
-    private void OnRemoveClick(object? sender, RoutedEventArgs args)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            _selections.Remove(CurrentConversationId, id);
-            RenderTags();
-            _input?.Focus();
         }
     }
 
@@ -412,9 +379,97 @@ internal sealed class ComposerController : IDisposable
             {
                 Dismiss();
                 _isDismissed = false;
-                RenderTags();
+                BindConversation();
+                RestoreConversationAttachments();
             }
         });
+    }
+
+    private void OnAttachmentsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        if (!_isDisposed)
+        {
+            _error.IsVisible = false;
+        }
+    }
+
+    private void BindConversation()
+    {
+        UnbindConversation();
+        _chatData = Window.ViewModel.ChatContextManager.Current.Data;
+        _knownUserNodes.Clear();
+        foreach (var node in _chatData.SelectedNodes)
+        {
+            if (node.Message is UserChatMessage)
+            {
+                _knownUserNodes.Add(node.Id);
+            }
+        }
+        ((INotifyPropertyChanged)_chatData).PropertyChanged += OnChatDataChanged;
+        _chatData.BranchChanged += OnChatBranchChanged;
+        _chatData.DurableChanged += OnChatBranchChanged;
+    }
+
+    private void UnbindConversation()
+    {
+        if (_chatData == null)
+        {
+            return;
+        }
+        ((INotifyPropertyChanged)_chatData).PropertyChanged -= OnChatDataChanged;
+        _chatData.BranchChanged -= OnChatBranchChanged;
+        _chatData.DurableChanged -= OnChatBranchChanged;
+        _chatData = null;
+    }
+
+    private void OnChatDataChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is null or nameof(ChatData.SelectedNodes))
+        {
+            Dispatcher.UIThread.Post(RestoreConversationAttachments);
+        }
+    }
+
+    private void OnChatBranchChanged(object? sender, EventArgs args)
+    {
+        Dispatcher.UIThread.Post(RestoreConversationAttachments);
+    }
+
+    /// <summary>
+    /// After a user message is sent, copy its slash attachments back onto the next draft so the
+    /// conversation keeps the same skill and MCP selection until the user removes a chip.
+    /// </summary>
+    private void RestoreConversationAttachments()
+    {
+        if (_isDisposed || _isRestoring || _chatData == null)
+        {
+            return;
+        }
+
+        _isRestoring = true;
+        try
+        {
+            foreach (var node in _chatData.SelectedNodes)
+            {
+                if (node.Message is not UserChatMessage user || !_knownUserNodes.Add(node.Id))
+                {
+                    continue;
+                }
+
+                foreach (var attachment in user.Attachments.OfType<ModAttachment>())
+                {
+                    var restored = _attachments.Recreate(attachment);
+                    if (restored != null)
+                    {
+                        Window.ViewModel.TryAddAttachment(restored);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _isRestoring = false;
+        }
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs args)

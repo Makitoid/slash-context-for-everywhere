@@ -47,8 +47,8 @@ jobs:
       - name: Prepare Everywhere host
         shell: pwsh
         env:
-          HOST_TAG: v1.0.0-canary.20261220.43
-          HOST_SHA256: a42055b09f98bc69479b06d668d5be83e71c06d7a6d1b9bec703b891052a34a8
+          HOST_TAG: v1.0.0-canary.20261223.44
+          HOST_SHA256: 1377bdeca75b2f1258d62bafec797b855edb1dbe60f7cd92a5d34f9780898835
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'everywhere-host.zip'
           $destination = Join-Path $env:RUNNER_TEMP 'everywhere-host'
@@ -80,6 +80,8 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Copy-Item -LiteralPath "bin/Release/net11.0/$env:MOD_PACKAGE" -Destination artifacts/
+          Copy-Item -LiteralPath "Assets/banner.svg" -Destination artifacts/banner.svg
+          Copy-Item -LiteralPath "RELEASE_NOTES.md" -Destination artifacts/RELEASE_NOTES.md
           $hash = (Get-FileHash "artifacts/$env:MOD_PACKAGE" -Algorithm SHA256).Hash.ToLower()
           "{0}  {1}" -f $hash, $env:MOD_PACKAGE | Set-Content -NoNewline -Encoding ASCII artifacts/SHA256.txt
           "package=$env:MOD_PACKAGE" >> $env:GITHUB_OUTPUT
@@ -96,6 +98,8 @@ jobs:
           path: |
             artifacts/${{ steps.pack.outputs.package }}
             artifacts/SHA256.txt
+            artifacts/banner.svg
+            artifacts/RELEASE_NOTES.md
           if-no-files-found: error
 
   publish:
@@ -122,5 +126,15 @@ jobs:
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           (cd artifacts && sha256sum --check --strict SHA256.txt)
-          gh release create "$GITHUB_REF_NAME" "artifacts/$MOD_PACKAGE" artifacts/SHA256.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          hash="$(awk '{print $1}' artifacts/SHA256.txt)"
+          {
+            printf '# %s\n\n' "$GITHUB_REF_NAME"
+            printf '![技能随行](https://github.com/%s/releases/download/%s/banner.svg)\n\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf '**包名**：`%s`\n' "$MOD_PACKAGE"
+            printf '**SHA256**：`%s`\n' "$hash"
+            printf '**下载**：[%s](https://github.com/%s/releases/download/%s/%s)\n\n' \
+              "$MOD_PACKAGE" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$MOD_PACKAGE"
+            tail -n +2 artifacts/RELEASE_NOTES.md
+          } > artifacts/notes.md
+          gh release create "$GITHUB_REF_NAME" "artifacts/$MOD_PACKAGE" artifacts/SHA256.txt artifacts/banner.svg \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file artifacts/notes.md

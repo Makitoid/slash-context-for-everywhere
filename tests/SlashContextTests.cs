@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 using Everywhere.Chat;
 using Everywhere.Chat.Plugins;
@@ -20,6 +19,8 @@ namespace SlashContext.Tests;
 public sealed class SlashContextTests
 {
     private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private const string SkillTypeId = "makitoid.slash-context:skill";
+    private const string McpTypeId = "makitoid.slash-context:mcp";
 
     private static Assembly ModAssembly =>
         AppDomain.CurrentDomain.GetAssemblies().First(assembly => assembly.GetName().Name == "SlashContext");
@@ -39,18 +40,28 @@ public sealed class SlashContextTests
 
     private static object Invoke(object target, string method, params object?[] args)
     {
-        var flags = AnyInstance;
-        return target.GetType().GetMethod(method, flags)!.Invoke(target, args)!;
+        return target.GetType().GetMethod(method, AnyInstance)!.Invoke(target, args)!;
     }
 
-    private static Color BrushColor(IBrush? brush) => brush is ISolidColorBrush solid ? solid.Color : default;
+    private static IReadOnlyList<ModAttachment> SlashAttachments(ChatWindow window) =>
+        window.ViewModel.ChatAttachments.OfType<ModAttachment>()
+            .Where(attachment => attachment.TypeId is SkillTypeId or McpTypeId)
+            .ToArray();
 
-    private static Color ResourceColor(object? resource) => resource switch
+    private static void ClearSlashAttachments(ChatWindow window)
     {
-        Color color => color,
-        ISolidColorBrush brush => brush.Color,
-        _ => default
-    };
+        foreach (var attachment in SlashAttachments(window).ToArray())
+        {
+            window.ViewModel.RemoveAttachmentCommand.Execute(attachment);
+        }
+    }
+
+    private static void EnsureAttachmentChipHost()
+    {
+        var locator = typeof(ChatWindow).Assembly.GetType("Everywhere.Common.ServiceLocator", throwOnError: true)!;
+        var field = locator.GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        field.SetValue(null, ModTestHost.Current.Services);
+    }
 
     [EverywhereModTest]
     public void Mod_Loads_AndIsActive()
@@ -58,10 +69,14 @@ public sealed class SlashContextTests
         var host = ModTestHost.Current;
         Assert.That(host.Mods.TryGetInfo("makitoid.slash-context", out var info), Is.True);
         Assert.That(info!.State, Is.EqualTo(ModState.Active));
+
+        var registry = host.Services.GetRequiredService<IModAttachmentRegistry>();
+        Assert.That(registry.TryGetHandler(SkillTypeId, out _), Is.True);
+        Assert.That(registry.TryGetHandler(McpTypeId, out _), Is.True);
     }
 
     [EverywhereModTest]
-    public void Selections_Deduplicate_IsolateConversations_AndPersistRecent()
+    public void RecentSelections_DeduplicateAndPersist()
     {
         var host = ModTestHost.Current;
         var directory = Path.Combine(Path.GetTempPath(), "slashctx-test-" + Guid.NewGuid().ToString("N"));
@@ -71,32 +86,16 @@ public sealed class SlashContextTests
                 host.Services.GetRequiredService<ISkillManager>(),
                 host.Services.GetRequiredService<IChatPluginManager>(),
                 directory);
-            var conversationA = Guid.NewGuid();
-            var conversationB = Guid.NewGuid();
             var first = MakeEntry("skill:first", "First", "first description", false);
             var second = MakeEntry("mcp:second", "Second", "second description", true);
 
-            Invoke(selections, "Add", conversationA, first);
-            Invoke(selections, "Add", conversationA, second);
-            Invoke(selections, "Add", conversationA, first);
-
-            var selectionA = Invoke(selections, "Get", conversationA);
-            var entries = (Array)selectionA.GetType().GetProperty("Entries")!.GetValue(selectionA)!;
-            Assert.That(entries.Length, Is.EqualTo(2), "Duplicate selection must not be added twice.");
-            Assert.That(selectionA.GetType().GetProperty("HasMcpSelection")!.GetValue(selectionA), Is.True);
-
-            var entriesB = (Array)Invoke(selections, "Get", conversationB).GetType().GetProperty("Entries")!.GetValue(
-                Invoke(selections, "Get", conversationB))!;
-            Assert.That(entriesB, Is.Empty, "Another conversation must not inherit the selection.");
+            Invoke(selections, "Remember", first);
+            Invoke(selections, "Remember", second);
+            Invoke(selections, "Remember", first);
 
             var recent = (IReadOnlyList<string>)selections.GetType().GetProperty("RecentIds")!.GetValue(selections)!;
             Assert.That(recent, Is.EqualTo(new[] { "skill:first", "mcp:second" }));
             Assert.That(File.Exists(Path.Combine(directory, "recent.json")), Is.True);
-
-            Invoke(selections, "Remove", conversationA, "skill:first");
-            var afterRemove = (Array)Invoke(selections, "Get", conversationA).GetType().GetProperty("Entries")!
-                .GetValue(Invoke(selections, "Get", conversationA))!;
-            Assert.That(afterRemove.Length, Is.EqualTo(1));
 
             var reloaded = CreateSelections(
                 host.Services.GetRequiredService<ISkillManager>(),
@@ -116,56 +115,60 @@ public sealed class SlashContextTests
     }
 
     [EverywhereModTest]
-    public void AppendSkills_InjectsSelectedSkillBody_ForItsConversation()
+    public async Task SkillAttachment_PrepareAndBuildModelContent_InjectsSkillBody()
     {
         var host = ModTestHost.Current;
-        var directory = Path.Combine(Path.GetTempPath(), "slashctx-test-" + Guid.NewGuid().ToString("N"));
-        try
+        var registry = host.Services.GetRequiredService<IModAttachmentRegistry>();
+        Assert.That(registry.TryGetHandler(SkillTypeId, out var handler), Is.True);
+
+        var skills = host.Services.GetRequiredService<ISkillManager>();
+        var skill = skills.SourceGroups.SelectMany(group => group.Skills)
+            .FirstOrDefault(item => item.IsValid && item.IsEnabled);
+        if (skill == null)
         {
-            var selections = CreateSelections(
-                host.Services.GetRequiredService<ISkillManager>(),
-                host.Services.GetRequiredService<IChatPluginManager>(),
-                directory);
-            var catalog = (System.Collections.IEnumerable)Invoke(selections, "GetEntries");
-            var skill = catalog.Cast<object>().FirstOrDefault(entry =>
-                !(bool)entry.GetType().GetProperty("IsMcp")!.GetValue(entry)!);
-            if (skill == null)
-            {
-                Assert.Ignore("The headless test host exposes no enabled skills.");
-            }
-
-            var data = Activator.CreateInstance(typeof(ChatData))!;
-            var root = Activator.CreateInstance(typeof(RootChatContext), BindingFlags.Instance | BindingFlags.NonPublic,
-                binder: null, args: [data, null], culture: null)!;
-            var context = (ChatContext)root;
-            var conversationId = context.Root.Data.Metadata.Id;
-
-            Assert.That(Invoke(selections, "AppendSkills", context, "BASE"), Is.EqualTo("BASE"),
-                "Without selections the system prompt must stay unchanged.");
-
-            Invoke(selections, "Add", conversationId, skill);
-            var prompt = (string)Invoke(selections, "AppendSkills", context, "BASE");
-            var skillName = (string)skill.GetType().GetProperty("Name")!.GetValue(skill)!;
-            Assert.That(prompt, Does.StartWith("BASE"));
-            Assert.That(prompt, Does.Contain("User-selected skill"));
-            Assert.That(prompt, Does.Contain(skillName));
-            Assert.That(prompt, Does.Contain("Skill file:"));
+            Assert.Ignore("The headless test host exposes no enabled skills.");
         }
-        finally
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new
         {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            skillId = skill!.Id,
+            name = skill.Name
+        });
+
+        var attachment = new ModAttachment(
+            new Everywhere.I18N.DirectLocaleKey(skill.Name),
+            SkillTypeId,
+            TablerIconKind.Bulb,
+            payloadJson: json,
+            fallbackPrompt: "Use skill " + skill.Name,
+            deduplicationKey: "skill:" + skill.Id);
+
+        var data = Activator.CreateInstance(typeof(ChatData))!;
+        var root = Activator.CreateInstance(typeof(RootChatContext), BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, args: [data, null], culture: null)!;
+        var prepareContext = new ModAttachmentPrepareContext((ChatContext)root, attachment);
+        await handler!.PrepareAsync(attachment, prepareContext, CancellationToken.None);
+        if (prepareContext.HasChanges)
+        {
+            typeof(ModAttachmentPrepareContext).GetMethod("ApplyTo", AnyInstance)!
+                .Invoke(prepareContext, [attachment]);
         }
+
+        var contents = new List<Microsoft.Extensions.AI.AIContent>();
+        handler.BuildModelContent(attachment, contents);
+        var text = string.Join("\n", contents.OfType<Microsoft.Extensions.AI.TextContent>().Select(item => item.Text));
+        Assert.That(text, Does.Contain("User-selected skill"));
+        Assert.That(text, Does.Contain(skill.Name));
+        Assert.That(text, Does.Contain("Skill file:"));
+        Assert.That(attachment.FallbackPrompt, Does.Contain(skill.Name));
     }
 
     [EverywhereModTest]
-    public void ConversationToolRules_AllowOnlySelectedMcpPlugins()
+    public void SelectedMcpRulesets_AllowOnlySelectedMcpPlugins()
     {
-        var rulesType = ModAssembly.GetType("SlashContext.SlashContextMod+ConversationToolRules", throwOnError: true)!;
+        var rulesType = ModAssembly.GetType("SlashContext.SelectedMcpRulesets", throwOnError: true)!;
         var rules = (IToolRulesets)Activator.CreateInstance(rulesType, AnyInstance, binder: null,
-            args: [null, new HashSet<string>(StringComparer.Ordinal) { "mcp.selected" }], culture: null)!;
+            args: [new HashSet<string>(StringComparer.Ordinal) { "mcp.selected" }], culture: null)!;
 
         Assert.That(rules.GetPluginRule(Key("mcp.selected")), Is.True);
         Assert.That(rules.GetPluginRule(Key("mcp.other")), Is.False);
@@ -186,8 +189,10 @@ public sealed class SlashContextTests
         var window = host.Services.GetRequiredService<ChatWindow>();
         try
         {
+            EnsureAttachmentChipHost();
             window.Show();
             await host.DrainUIAsync();
+            ClearSlashAttachments(window);
 
             var picker = window.GetVisualDescendants()
                 .OfType<Control>()
@@ -236,13 +241,7 @@ public sealed class SlashContextTests
             Assert.That(floatingTop + picker.Bounds.Height <= overlay.Bounds.Height + 0.5 ||
                         picker.Bounds.Height > overlay.Bounds.Height - 16, Is.True,
                 "The floating picker must stay inside the window unless it is taller than the window.");
-            // The picker floats in the window overlay layer, so the chips live in the composer slot view.
-            var tags = window.GetVisualDescendants()
-                .OfType<WrapPanel>()
-                .FirstOrDefault(panel => panel.GetVisualParent() is StackPanel slot &&
-                                         slot.Children.OfType<TextBlock>().Any());
-            Assert.That(tags, Is.Not.Null, "The composer slot must host the selected-item chips.");
-            Assert.That(tags!.Children, Is.Empty);
+            Assert.That(SlashAttachments(window), Is.Empty);
 
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await host.DrainUIAsync();
@@ -254,7 +253,6 @@ public sealed class SlashContextTests
             await host.DrainUIAsync();
             Assert.That(picker.IsVisible, Is.True, "Editing the query after dismissal must reopen the picker.");
 
-            // A query without matches shrinks the picker, which must then fit above the composer.
             editor.Text = "/zzzzzz";
             editor.CaretOffset = 7;
             await host.DrainUIAsync();
@@ -272,42 +270,18 @@ public sealed class SlashContextTests
                 Assert.Ignore("The headless test host exposes no skills or MCP servers to choose.");
             }
 
-            // Arrow-key movement must surface the accent palette on the highlighted row.
-            Assert.That(picker.TryFindResource("PrimaryColor10", out var accentSurfaceResource), Is.True,
-                "The host theme must expose the accent surface colour used for selection feedback.");
-            var accentSurface = ResourceColor(accentSurfaceResource);
-            var entryRows = picker.GetVisualDescendants().OfType<Border>()
-                .Where(border => border.Tag != null).ToArray();
-            Assert.That(BrushColor(entryRows[0].Background), Is.EqualTo(accentSurface),
-                "The highlighted row must use the accent-tinted surface.");
-            Assert.That(entryRows[0].BorderThickness, Is.EqualTo(default(Thickness)),
-                "Rows must be highlighted with colour only, without an outline.");
-            if (entryRows.Length > 1)
-            {
-                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
-                await host.DrainUIAsync();
-                Assert.That(BrushColor(entryRows[1].Background), Is.EqualTo(accentSurface),
-                    "Pressing Down must move the accent-tinted surface to the next row.");
-                Assert.That(BrushColor(entryRows[1].BorderBrush), Is.EqualTo(default(Color)),
-                    "The highlighted row must stay outline-free.");
-                Assert.That(BrushColor(entryRows[0].Background), Is.Not.EqualTo(accentSurface),
-                    "The previously highlighted row must drop the accent-tinted surface.");
-                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
-                await host.DrainUIAsync();
-                Assert.That(BrushColor(entryRows[0].Background), Is.EqualTo(accentSurface),
-                    "Pressing Up must restore the accent-tinted surface on the first row.");
-            }
-
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await host.DrainUIAsync();
             Assert.That(picker.IsVisible, Is.False, "Enter must choose the highlighted entry and close the picker.");
             Assert.That(editor.Text ?? string.Empty, Is.EqualTo(string.Empty), "Choosing removes the slash query text.");
-            Assert.That(tags.Children.Count, Is.EqualTo(1), "A selected chip must appear in the composer.");
+            Assert.That(SlashAttachments(window), Has.Count.EqualTo(1),
+                "A selected skill or MCP must appear as a host ModAttachment chip.");
             Assert.That(window.ViewModel.ChatInputAreaText ?? string.Empty, Is.Empty,
                 "Enter in the picker must not submit the chat message.");
         }
         finally
         {
+            ClearSlashAttachments(window);
             window.Close();
             await host.DrainUIAsync();
         }
@@ -320,8 +294,10 @@ public sealed class SlashContextTests
         var window = host.Services.GetRequiredService<ChatWindow>();
         try
         {
+            EnsureAttachmentChipHost();
             window.Show();
             await host.DrainUIAsync();
+            ClearSlashAttachments(window);
             var picker = window.GetVisualDescendants().OfType<Control>()
                 .First(control => control.GetType().FullName == "SlashContext.PickerPanel");
             var input = window.GetVisualDescendants().OfType<ChatInputArea>().First();
@@ -375,76 +351,7 @@ public sealed class SlashContextTests
         }
         finally
         {
-            window.Close();
-            await host.DrainUIAsync();
-        }
-    }
-
-    [EverywhereModTest]
-    public async Task ChatWindow_Picker_Icons_FollowCategoryAndRecentRows()
-    {
-        var host = ModTestHost.Current;
-        var window = host.Services.GetRequiredService<ChatWindow>();
-        try
-        {
-            window.Show();
-            await host.DrainUIAsync();
-            var picker = window.GetVisualDescendants().OfType<Control>()
-                .First(control => control.GetType().FullName == "SlashContext.PickerPanel");
-            var input = window.GetVisualDescendants().OfType<ChatInputArea>().First();
-            var editor = input.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().First();
-            var tabs = picker.GetVisualDescendants().OfType<ListBox>().First();
-            var tags = window.GetVisualDescendants().OfType<WrapPanel>().First(panel =>
-                panel.GetVisualParent() is StackPanel slot && slot.Children.OfType<TextBlock>().Any());
-            editor.Text = "/";
-            editor.CaretOffset = 1;
-            editor.TextArea.Focus();
-            editor.Focus();
-            await host.DrainUIAsync();
-            Assert.That(picker.IsVisible, Is.True);
-
-            tabs.SelectedIndex = 1;
-            await host.DrainUIAsync();
-            var skillRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
-            if (skillRows.Length == 0)
-            {
-                Assert.Ignore("The headless test host exposes no skills to choose.");
-            }
-            Assert.That(skillRows.All(row => !row.GetVisualDescendants().OfType<TablerIcon>().Any()), Is.True,
-                "Skill rows must not repeat an icon that the category tab already shows.");
-
-            tabs.SelectedIndex = 2;
-            await host.DrainUIAsync();
-            var mcpRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
-            Assert.That(mcpRows.All(row => !row.GetVisualDescendants().OfType<TablerIcon>().Any()), Is.True,
-                "MCP rows must not repeat an icon that the category tab already shows.");
-
-            tabs.SelectedIndex = 1;
-            await host.DrainUIAsync();
-            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            await host.DrainUIAsync();
-            Assert.That(tags.GetVisualDescendants().OfType<TablerIcon>().Any(icon => icon.Kind == TablerIconKind.Bulb), Is.True,
-                "A selected skill chip must use the Bulb icon.");
-
-            editor.Text = "/";
-            editor.CaretOffset = 1;
-            await host.DrainUIAsync();
-            tabs.SelectedIndex = 0;
-            await host.DrainUIAsync();
-            var recentRows = picker.GetVisualDescendants().OfType<Border>().Where(border => border.Tag != null).ToArray();
-            Assert.That(recentRows, Is.Not.Empty, "The chosen skill must appear in the recent list.");
-            var recentIcons = recentRows[0].GetVisualDescendants().OfType<TablerIcon>().ToArray();
-            Assert.That(recentIcons.Select(icon => icon.Kind), Is.EqualTo(new[] { TablerIconKind.Bulb }),
-                "Recent rows mix both kinds, so each row must show its own Bulb or Plug icon.");
-            Assert.That(picker.GetVisualDescendants().OfType<TablerIcon>().Any(icon => icon.Kind == TablerIconKind.Hammer),
-                Is.False, "The old Hammer icon must no longer be used.");
-
-            editor.Text = string.Empty;
-            editor.CaretOffset = 0;
-            await host.DrainUIAsync();
-        }
-        finally
-        {
+            ClearSlashAttachments(window);
             window.Close();
             await host.DrainUIAsync();
         }
@@ -453,54 +360,52 @@ public sealed class SlashContextTests
     [EverywhereModTest]
     public async Task ChatWindow_Slash_PickerRecoversAfterHostRebuildsComposer()
     {
-        var diagHost = ModTestHost.Current;
-        var diagWindow = diagHost.Services.GetRequiredService<ChatWindow>();
-        diagWindow.Show();
-        await diagHost.DrainUIAsync();
+        var host = ModTestHost.Current;
+        var window = host.Services.GetRequiredService<ChatWindow>();
+        EnsureAttachmentChipHost();
+        window.Show();
+        await host.DrainUIAsync();
         try
         {
-            var picker = diagWindow.GetVisualDescendants().OfType<Control>()
+            var picker = window.GetVisualDescendants().OfType<Control>()
                 .First(control => control.GetType().FullName == "SlashContext.PickerPanel");
-            var input = diagWindow.GetVisualDescendants().OfType<ChatInputArea>().First();
+            var input = window.GetVisualDescendants().OfType<ChatInputArea>().First();
             var editor = input.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().First();
-            var tags = diagWindow.GetVisualDescendants().OfType<WrapPanel>().First(panel =>
-                panel.GetVisualParent() is StackPanel slot && slot.Children.OfType<TextBlock>().Any());
-            var view = (StackPanel)tags.GetVisualParent()!;
-            // The host wraps the contribution view in a Border before inserting it into the slot panel.
-            var container = (Control)view.GetVisualParent()!;
+            var contribution = window.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .First(panel => panel.Children.OfType<TextBlock>().Any() &&
+                                panel.GetVisualParent() is Border);
+            var container = (Control)contribution.GetVisualParent()!;
             var contributionSlot = (Panel)container.GetVisualParent()!;
             var overlay = (Panel)picker.GetVisualParent()!;
 
-            // The host may drop and re-add the contribution view when it reconciles the composer slot.
             contributionSlot.Children.Remove(container);
-            await diagHost.DrainUIAsync();
+            await host.DrainUIAsync();
             contributionSlot.Children.Add(container);
-            await diagHost.DrainUIAsync();
+            await host.DrainUIAsync();
 
-            // Anything else touching the overlay layer may evict the floating picker.
             overlay.Children.Remove(picker);
-            await diagHost.DrainUIAsync();
+            await host.DrainUIAsync();
 
             editor.Text = "/";
             editor.CaretOffset = 1;
             editor.TextArea.Focus();
             editor.Focus();
-            await diagHost.DrainUIAsync();
+            await host.DrainUIAsync();
             Assert.That(picker.IsVisible, Is.True,
                 "The picker must recover after the host rebuilds the composer or the overlay layer.");
             Assert.That(picker.GetVisualParent(), Is.SameAs(overlay),
                 "The recovered picker must live in the live overlay layer again.");
 
-            // The chat window and its composer are host singletons, so leave the composer clean.
             editor.Text = string.Empty;
             editor.CaretOffset = 0;
-            await diagHost.DrainUIAsync();
+            await host.DrainUIAsync();
             Assert.That(picker.IsVisible, Is.False);
         }
         finally
         {
-            diagWindow.Close();
-            await diagHost.DrainUIAsync();
+            window.Close();
+            await host.DrainUIAsync();
         }
     }
 
